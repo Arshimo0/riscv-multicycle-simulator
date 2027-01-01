@@ -52,12 +52,19 @@ std::vector<std::vector<std::string>> expand_pseudo(const std::vector<std::strin
         if (imm >= -2048 && imm <= 2047) {
             expanded.push_back({"addi", rd, "zero", std::to_string(imm)});
         } else {
-            const int32_t upper = (imm >> 12) & 0xFFFFF;
-            const int32_t lower = imm & 0xFFF;
+            const uint32_t uval = static_cast<uint32_t>(imm);
+            int32_t lower = static_cast<int32_t>(uval & 0xFFFU);
+            if (lower >= 2048) {
+                lower -= 4096; // Sign-extend to [-2048, -1]
+            }
+            const uint32_t upper = ((uval - static_cast<uint32_t>(lower)) >> 12) & 0xFFFFFU;
             expanded.push_back({"lui", rd, std::to_string(upper)});
-            expanded.push_back({"addi", rd, rd, std::to_string(lower)});
+            if (lower != 0) {
+                expanded.push_back({"addi", rd, rd, std::to_string(lower)});
+            }
         }
-    } else if (inst == "mv" && tokens.size() == 3) {
+    }
+    else if (inst == "mv" && tokens.size() == 3) {
         expanded.push_back({"addi", tokens[1], tokens[2], "0"});
     } else if (inst == "neg" && tokens.size() == 3) {
         expanded.push_back({"sub", tokens[1], "zero", tokens[2]});
