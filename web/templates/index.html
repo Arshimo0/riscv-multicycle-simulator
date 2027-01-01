@@ -1,163 +1,602 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>RISC-V Multi-Cycle Simulator (RV32IM)</title>
+    <title>RISC-V Multi-Cycle Workbench (RV32IM)</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
 </head>
 <body>
+    <!-- Fixed Top Workbench Bar (Persistent across all 3 views) -->
     <header class="topbar">
-        <div class="brand">
-            <span class="badge">RV32IM</span>
-            <h1>RISC-V Multi-Cycle Simulator</h1>
-            <span class="subtitle">Common-Bus Datapath · C++17 Core</span>
+        <div class="topbar-left">
+            <div class="brand">
+                <span class="isa-badge">RV32IM</span>
+                <div class="brand-meta">
+                    <h1>RISC-V Workbench</h1>
+                    <span>Multi-Cycle Common-Bus</span>
+                </div>
+            </div>
+
+            <nav class="view-tabs" role="tablist" aria-label="Workspace views">
+                <button class="view-tab active" data-view="code" role="tab" aria-selected="true" title="Code View (Key: 1)">
+                    <kbd>1</kbd> Code
+                </button>
+                <button class="view-tab" data-view="execute" role="tab" aria-selected="false" title="Execute View (Key: 2)">
+                    <kbd>2</kbd> Execute
+                </button>
+                <button class="view-tab" data-view="inspect" role="tab" aria-selected="false" title="Inspect View (Key: 3)">
+                    <kbd>3</kbd> Inspect
+                </button>
+            </nav>
         </div>
-        <div class="controls">
-            <button id="btn-assemble" class="btn btn-primary" title="Assemble source and load into 64KB memory">Assemble &amp; Load</button>
-            <div class="divider"></div>
-            <button id="btn-cycle" class="btn btn-accent" title="Execute 1 RTL clock cycle (T0–T7)">Cycle Step</button>
-            <button id="btn-inst" class="btn" title="Execute 1 full instruction">Step Inst</button>
-            <button id="btn-run" class="btn btn-success" title="Run until EBREAK or HALT">Run</button>
-            <button id="btn-reset" class="btn btn-danger" title="Clear registers and memory">Reset</button>
+
+        <div class="topbar-center">
+            <!-- Primary Build Action -->
+            <button id="btn-assemble" class="btn btn-primary" title="Assemble &amp; Load (Ctrl+Enter)">
+                <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M8.5 1.5l6 6-6 6V9.75H2v-4.5h6.5V1.5z"/></svg>
+                <span>Assemble &amp; Load</span>
+            </button>
+
+            <!-- Grouped Execution Controls -->
+            <div class="exec-cluster" role="group" aria-label="Execution controls">
+                <button id="btn-cycle" class="btn btn-exec" title="Step 1 Clock Cycle T0–T7 (Key: C)">
+                    <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M3.5 2.5l6 5.5-6 5.5v-11zm7.5 0h2v11h-2v-11z"/></svg>
+                    Cycle
+                </button>
+                <button id="btn-inst" class="btn btn-exec" title="Step 1 Full Instruction (Key: S)">
+                    <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M2 2.5l5.5 5.5L2 13.5v-11zm6.5 0L14 8l-5.5 5.5v-11z"/></svg>
+                    Step Inst
+                </button>
+                <div class="play-split">
+                    <button id="btn-play" class="btn btn-exec btn-play" title="Play / Pause Auto-Cycle (Key: Space)">
+                        <svg id="icon-play" viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M4 2.5l9 5.5-9 5.5v-11z"/></svg>
+                        <span id="label-play">Play</span>
+                    </button>
+                    <select id="play-speed" aria-label="Clock frequency" title="Auto-cycle clock frequency">
+                        <option value="1000">1 Hz</option>
+                        <option value="450">2.2 Hz</option>
+                        <option value="220" selected>4.5 Hz</option>
+                        <option value="85">12 Hz</option>
+                    </select>
+                </div>
+                <button id="btn-run" class="btn btn-run" title="Run until EBREAK/HALT (Key: R)">Run</button>
+            </div>
+
+            <!-- Separated Reset Action -->
+            <button id="btn-reset" class="btn btn-reset" title="Rewind to Cycle 0 (Key: X)">Reset</button>
+        </div>
+
+        <div class="topbar-right">
+            <div class="telemetry" aria-label="Execution metrics">
+                <div class="tele-item">
+                    <span class="tele-lbl">Cycles</span>
+                    <strong id="metric-cycles">0</strong>
+                </div>
+                <div class="tele-item">
+                    <span class="tele-lbl">Insts</span>
+                    <strong id="metric-insts">0</strong>
+                </div>
+                <div class="tele-item">
+                    <span class="tele-lbl">CPI</span>
+                    <strong id="metric-cpi">—</strong>
+                </div>
+                <span id="metric-status" class="status-pill status-ready">READY</span>
+            </div>
+
+            <div class="util-btns">
+                <button id="btn-theme" class="btn btn-icon" title="Toggle Dark / Light theme (Key: T)" aria-label="Toggle theme">
+                    <svg id="icon-theme-sun" viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M8 11a3 3 0 100-6 3 3 0 000 6zm0-9.5a.75.75 0 01.75.75v1a.75.75 0 01-1.5 0v-1A.75.75 0 018 1.5zm0 11a.75.75 0 01.75.75v1a.75.75 0 01-1.5 0v-1a.75.75 0 01.75-.75zM1.5 8a.75.75 0 01.75-.75h1a.75.75 0 010 1.5h-1A.75.75 0 011.5 8zm11 0a.75.75 0 01.75-.75h1a.75.75 0 010 1.5h-1a.75.75 0 01-.75-.75zM3.4 3.4a.75.75 0 011.06 0l.7.7a.75.75 0 11-1.06 1.06l-.7-.7a.75.75 0 010-1.06zm7.44 7.44a.75.75 0 011.06 0l.7.7a.75.75 0 11-1.06 1.06l-.7-.7a.75.75 0 010-1.06zm1.76-7.44a.75.75 0 010 1.06l-.7.7a.75.75 0 11-1.06-1.06l.7-.7a.75.75 0 011.06 0zm-7.44 7.44a.75.75 0 010 1.06l-.7.7a.75.75 0 01-1.06-1.06l.7-.7a.75.75 0 011.06 0z"/></svg>
+                    <svg id="icon-theme-moon" class="hidden" viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M6.2 1.7a6.5 6.5 0 108.1 8.1A5.2 5.2 0 016.2 1.7z"/></svg>
+                </button>
+                <button id="btn-shortcuts" class="btn btn-icon" title="Keyboard shortcuts (Key: ?)" aria-label="Keyboard shortcuts">?</button>
+            </div>
         </div>
     </header>
 
-    <main class="grid-layout">
-        <!-- Left Column: Assembly Editor & Listing -->
-        <section class="panel editor-panel">
-            <div class="panel-header">
-                <h2>Assembly Editor</h2>
-                <div class="sample-picker">
-                    <label for="sample-select">Example:</label>
-                    <select id="sample-select">
-                        <option value="fibonacci">Fibonacci + Load/Store + MUL</option>
-                        <option value="array_sum">Array Sum (.org 0x100 Data)</option>
-                        <option value="m_ext">M-Extension (MUL / MULH / DIV / REM)</option>
-                        <option value="branches">Branches, Shifts &amp; JAL</option>
-                    </select>
-                </div>
-            </div>
-            <textarea id="asm-editor" spellcheck="false"></textarea>
-            <div id="status-banner" class="status-banner hidden"></div>
+    <!-- Main Workspace Host -->
+    <main class="workspace">
 
-            <div class="panel-header sub-header">
-                <h2>Machine Code Listing (.mc)</h2>
-                <span id="listing-count" class="muted">0 words</span>
-            </div>
-            <div class="table-wrap listing-wrap">
-                <table class="data-table">
-                    <thead>
-                        <tr>
-                            <th>Address</th>
-                            <th>Machine Code</th>
-                            <th>Source</th>
-                        </tr>
-                    </thead>
-                    <tbody id="listing-body"></tbody>
-                </table>
-            </div>
-        </section>
+        <!-- ============================================================ -->
+        <!-- VIEW 1: CODE (Editor, Presets, Assembly Errors, Listing)     -->
+        <!-- ============================================================ -->
+        <section id="view-code" class="view active" aria-label="Code View">
+            <div class="code-grid">
+                <div class="pane editor-pane">
+                    <div class="pane-head">
+                        <div class="pane-title">
+                            <h2>Assembly Source</h2>
+                            <span class="meta-chip">RV32IM · Ctrl+Enter to Assemble</span>
+                        </div>
+                        <div class="pane-actions">
+                            <label for="sample-select" class="inline-label">Preset</label>
+                            <select id="sample-select">
+                                <option value="fibonacci">Fibonacci + Load/Store + MUL</option>
+                                <option value="array_sum">Array Sum (.org 0x100 Data)</option>
+                                <option value="m_ext">M-Extension (MUL / MULH / DIV / REM)</option>
+                                <option value="branches">Branches, Shifts &amp; JAL/JALR</option>
+                            </select>
+                        </div>
+                    </div>
 
-        <!-- Center Column: RTL Cycle Tracker, Datapath State, Memory -->
-        <section class="center-stack">
-            <div class="panel rtl-panel">
-                <div class="panel-header">
-                    <h2>Multi-Cycle RTL State</h2>
-                    <div class="metrics">
-                        <span class="pill">Cycles: <strong id="metric-cycles">0</strong></span>
-                        <span class="pill">Insts: <strong id="metric-insts">0</strong></span>
-                        <span id="metric-status" class="pill pill-ready">READY</span>
+                    <div class="editor-container">
+                        <div id="editor-gutter" class="editor-gutter" aria-hidden="true"></div>
+                        <div class="editor-stage">
+                            <div id="editor-highlights" class="editor-highlights" aria-hidden="true"></div>
+                            <textarea id="asm-editor" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="RISC-V Assembly Editor"></textarea>
+                        </div>
+                    </div>
+
+                    <div id="asm-feedback" class="asm-feedback hidden">
+                        <div id="asm-feedback-head" class="asm-feedback-head"></div>
+                        <div id="asm-error-list" class="asm-error-list"></div>
                     </div>
                 </div>
 
-                <!-- T0 - T7 Sequence Counter Strip -->
-                <div class="sc-strip" id="sc-strip">
-                    <div class="sc-node active" data-sc="0">T0<span>MAR←PC</span></div>
-                    <div class="sc-node" data-sc="1">T1<span>Fetch IR</span></div>
-                    <div class="sc-node" data-sc="2">T2<span>Opcode</span></div>
-                    <div class="sc-node" data-sc="3">T3<span>Decode 1</span></div>
-                    <div class="sc-node" data-sc="4">T4<span>Decode 2</span></div>
-                    <div class="sc-node" data-sc="5">T5<span>Exec / RS2</span></div>
-                    <div class="sc-node" data-sc="6">T6<span>ALU / Mem</span></div>
-                    <div class="sc-node" data-sc="7">T7<span>Write / PC</span></div>
+                <div class="pane listing-pane">
+                    <div class="pane-head">
+                        <div class="pane-title">
+                            <h2>Machine Code Listing (.mc)</h2>
+                        </div>
+                        <span id="listing-count" class="meta-chip">0 entries</span>
+                    </div>
+                    <div class="scroll-area">
+                        <table class="mono-table">
+                            <thead>
+                                <tr>
+                                    <th class="col-line">Ln</th>
+                                    <th>Address</th>
+                                    <th>Machine Word</th>
+                                    <th>Source</th>
+                                </tr>
+                            </thead>
+                            <tbody id="listing-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <!-- VIEW 2: EXECUTE (Hero Live Datapath, Timeline, Self-Contained)-->
+        <!-- ============================================================ -->
+        <section id="view-execute" class="view" aria-label="Execute View">
+            <!-- Continuous T0-T7 Timeline + Micro-Operation Strip -->
+            <div class="timeline-band">
+                <div class="timeline-track" id="sc-timeline" role="list" aria-label="RTL sequence counter T0 to T7">
+                    <div class="tl-step next" data-sc="0" role="listitem">
+                        <div class="tl-dot">T0</div>
+                        <div class="tl-label">MAR←PC</div>
+                    </div>
+                    <div class="tl-connector" data-after="0"></div>
+                    <div class="tl-step" data-sc="1" role="listitem">
+                        <div class="tl-dot">T1</div>
+                        <div class="tl-label">Fetch IR</div>
+                    </div>
+                    <div class="tl-connector" data-after="1"></div>
+                    <div class="tl-step" data-sc="2" role="listitem">
+                        <div class="tl-dot">T2</div>
+                        <div class="tl-label">Decode Op</div>
+                    </div>
+                    <div class="tl-connector" data-after="2"></div>
+                    <div class="tl-step" data-sc="3" role="listitem">
+                        <div class="tl-dot">T3</div>
+                        <div class="tl-label">GAR / Imm</div>
+                    </div>
+                    <div class="tl-connector" data-after="3"></div>
+                    <div class="tl-step" data-sc="4" role="listitem">
+                        <div class="tl-dot">T4</div>
+                        <div class="tl-label">Read RS1</div>
+                    </div>
+                    <div class="tl-connector" data-after="4"></div>
+                    <div class="tl-step" data-sc="5" role="listitem">
+                        <div class="tl-dot">T5</div>
+                        <div class="tl-label">RS2 / Exec</div>
+                    </div>
+                    <div class="tl-connector" data-after="5"></div>
+                    <div class="tl-step" data-sc="6" role="listitem">
+                        <div class="tl-dot">T6</div>
+                        <div class="tl-label">ALU / Mem</div>
+                    </div>
+                    <div class="tl-connector" data-after="6"></div>
+                    <div class="tl-step" data-sc="7" role="listitem">
+                        <div class="tl-dot">T7</div>
+                        <div class="tl-label">Commit / PC</div>
+                    </div>
                 </div>
 
-                <div class="rtl-banner">
-                    <span class="rtl-tag" id="current-inst">N/A</span>
-                    <code id="last-rtl">Assemble a program to begin simulation.</code>
+                <div class="rtl-readout">
+                    <div class="rtl-left">
+                        <span id="current-inst" class="inst-pill">N/A</span>
+                        <code id="last-rtl">Program loaded. Step a cycle (C) or press Play (Space).</code>
+                    </div>
+                    <div id="bus-transfer-pill" class="bus-pill role-idle">
+                        <span class="bus-pill-lbl">BUS</span>
+                        <code id="bus-transfer-text">Idle</code>
+                    </div>
                 </div>
+            </div>
 
-                <!-- Internal Datapath Registers & Flags -->
-                <div class="datapath-grid">
-                    <div class="dp-card"><span>PC</span><code id="dp-pc">0x00000000</code></div>
-                    <div class="dp-card"><span>IR</span><code id="dp-ir">0x00000000</code></div>
-                    <div class="dp-card"><span>MAR</span><code id="dp-mar">0x00000000</code></div>
-                    <div class="dp-card"><span>GAR</span><code id="dp-gar">x0 (0)</code></div>
-                    <div class="dp-card"><span>RS1</span><code id="dp-rs1">0x00000000</code></div>
-                    <div class="dp-card"><span>RS2</span><code id="dp-rs2">0x00000000</code></div>
-                    <div class="dp-card"><span>IMM</span><code id="dp-imm">0x00000000</code></div>
-                    <div class="dp-card flags-card">
-                        <span>ALU Flags</span>
-                        <div class="flags-row">
-                            <span id="flag-p" class="flag-badge">P:0</span>
-                            <span id="flag-n" class="flag-badge">N:0</span>
-                            <span id="flag-z" class="flag-badge on">Z:1</span>
+            <!-- Execute Main Body: Hero Datapath + Right Context Rail -->
+            <div class="execute-grid">
+                <div class="execute-main">
+                    <!-- HERO: Live Common-Bus Datapath -->
+                    <div class="pane datapath-hero">
+                        <div class="pane-head">
+                            <div class="pane-title">
+                                <h2>Live Common-Bus Datapath</h2>
+                                <span id="datapath-phase-chip" class="meta-chip">Idle · Next T0</span>
+                            </div>
+                            <div class="semantic-legend" aria-label="Semantic color legend">
+                                <span class="leg-item"><i class="swatch sw-read"></i>Read / Fetch</span>
+                                <span class="leg-item"><i class="swatch sw-write"></i>Write / Commit</span>
+                                <span class="leg-item"><i class="swatch sw-alu"></i>ALU / Decode</span>
+                                <span class="leg-item"><i class="swatch sw-pc"></i>PC / Branch</span>
+                            </div>
+                        </div>
+
+                        <div class="svg-stage">
+                            <svg id="datapath-svg" viewBox="0 0 920 330" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Interactive RISC-V Common-Bus Datapath">
+                                <!-- Common Bus Backbone -->
+                                <rect id="svg-bus" class="dp-bus" x="24" y="20" width="872" height="34" rx="7" />
+                                <text x="42" y="41" class="svg-bus-title">32-BIT COMMON BUS</text>
+                                <rect id="svg-bus-pill-bg" class="svg-bus-pill-bg" x="275" y="25" width="390" height="24" rx="12" />
+                                <text id="svg-bus-transfer" x="470" y="41" class="svg-bus-transfer" text-anchor="middle">IDLE · NO ACTIVE TRANSFER</text>
+                                <text id="svg-bus-sc" x="878" y="41" class="svg-bus-sc" text-anchor="end">NEXT: T0</text>
+
+                                <!-- Vertical Bus Wires -->
+                                <line id="wire-mar" class="dp-wire" x1="108" y1="54" x2="108" y2="96" />
+                                <line id="wire-gar" class="dp-wire" x1="278" y1="54" x2="278" y2="96" />
+                                <line id="wire-ir"  class="dp-wire" x1="458" y1="54" x2="458" y2="96" />
+                                <line id="wire-pc"  class="dp-wire" x1="636" y1="54" x2="636" y2="96" />
+                                <line id="wire-alu" class="dp-wire" x1="818" y1="54" x2="818" y2="96" />
+
+                                <!-- Internal Component Connectors -->
+                                <line id="wire-mar-mem" class="dp-wire" x1="108" y1="150" x2="108" y2="188" />
+                                <line id="wire-gar-reg" class="dp-wire" x1="278" y1="150" x2="278" y2="188" />
+                                <line id="wire-ir-imm"  class="dp-wire" x1="458" y1="170" x2="458" y2="204" />
+                                <path id="wire-rs1-alu" class="dp-wire" d="M 704 198 L 750 198" fill="none" />
+                                <path id="wire-rs2-alu" class="dp-wire" d="M 704 264 L 750 264" fill="none" />
+                                <path id="wire-pc-alu"  class="dp-wire" d="M 704 123 L 728 123 L 728 164 L 750 164" fill="none" />
+                                <path id="wire-imm-alu" class="dp-wire" d="M 538 250 L 556 250 L 556 312 L 732 312 L 732 284 L 750 284" fill="none" />
+
+                                <!-- MAR + 64KB MEMORY -->
+                                <g id="svg-mar" class="dp-block">
+                                    <rect x="36" y="96" width="144" height="54" rx="7" />
+                                    <text x="108" y="116" class="svg-title" text-anchor="middle">MAR</text>
+                                    <text id="svg-val-mar" x="108" y="137" class="svg-val" text-anchor="middle">0x00000000</text>
+                                </g>
+                                <g id="svg-mem" class="dp-block">
+                                    <rect x="36" y="188" width="144" height="108" rx="7" />
+                                    <text x="108" y="218" class="svg-title" text-anchor="middle">MEMORY</text>
+                                    <text x="108" y="238" class="svg-sub" text-anchor="middle">64KB (2^16 × 8-bit)</text>
+                                    <text x="108" y="256" class="svg-sub" text-anchor="middle">Little-Endian</text>
+                                    <text id="svg-val-mem-op" x="108" y="280" class="svg-val" text-anchor="middle">—</text>
+                                </g>
+
+                                <!-- GAR + REGISTER FILE -->
+                                <g id="svg-gar" class="dp-block">
+                                    <rect x="206" y="96" width="144" height="54" rx="7" />
+                                    <text x="278" y="116" class="svg-title" text-anchor="middle">GAR</text>
+                                    <text id="svg-val-gar" x="278" y="137" class="svg-val" text-anchor="middle">x0 (zero)</text>
+                                </g>
+                                <g id="svg-regbank" class="dp-block">
+                                    <rect x="206" y="188" width="144" height="108" rx="7" />
+                                    <text x="278" y="218" class="svg-title" text-anchor="middle">REGISTER FILE</text>
+                                    <text x="278" y="238" class="svg-sub" text-anchor="middle">32 × 32-bit (x0–x31)</text>
+                                    <text x="278" y="256" class="svg-sub" text-anchor="middle">x0 Hardwired 0</text>
+                                    <text id="svg-val-reg-op" x="278" y="280" class="svg-val" text-anchor="middle">—</text>
+                                </g>
+
+                                <!-- IR / CONTROL DECODER + IMM GEN -->
+                                <g id="svg-ir" class="dp-block">
+                                    <rect x="378" y="96" width="160" height="74" rx="7" />
+                                    <text x="458" y="117" class="svg-title" text-anchor="middle">IR &amp; DECODER</text>
+                                    <text id="svg-val-ir" x="458" y="137" class="svg-val" text-anchor="middle">0x00000000</text>
+                                    <text id="svg-val-ir-meta" x="458" y="156" class="svg-sub" text-anchor="middle">OP:00 · F3:0 · F7:00</text>
+                                </g>
+                                <g id="svg-imm" class="dp-block">
+                                    <rect x="378" y="204" width="160" height="92" rx="7" />
+                                    <text x="458" y="228" class="svg-title" text-anchor="middle">IMM GENERATOR</text>
+                                    <text id="svg-val-imm" x="458" y="251" class="svg-val" text-anchor="middle">0x00000000</text>
+                                    <text id="svg-val-imm-dec" x="458" y="271" class="svg-sub" text-anchor="middle">Signed: 0</text>
+                                    <text id="svg-val-inst" x="458" y="288" class="svg-sub" text-anchor="middle">Inst: N/A</text>
+                                </g>
+
+                                <!-- PC, RS1, RS2 -->
+                                <g id="svg-pc" class="dp-block">
+                                    <rect x="568" y="96" width="136" height="54" rx="7" />
+                                    <text x="636" y="116" class="svg-title" text-anchor="middle">PC</text>
+                                    <text id="svg-val-pc" x="636" y="137" class="svg-val" text-anchor="middle">0x00000000</text>
+                                </g>
+                                <g id="svg-rs1" class="dp-block">
+                                    <rect x="568" y="170" width="136" height="54" rx="7" />
+                                    <text x="636" y="190" class="svg-title" text-anchor="middle">RS1</text>
+                                    <text id="svg-val-rs1" x="636" y="211" class="svg-val" text-anchor="middle">0x00000000</text>
+                                </g>
+                                <g id="svg-rs2" class="dp-block">
+                                    <rect x="568" y="238" width="136" height="58" rx="7" />
+                                    <text x="636" y="259" class="svg-title" text-anchor="middle">RS2</text>
+                                    <text id="svg-val-rs2" x="636" y="280" class="svg-val" text-anchor="middle">0x00000000</text>
+                                </g>
+
+                                <!-- ALU & FLAGS -->
+                                <g id="svg-alu" class="dp-block">
+                                    <rect x="750" y="96" width="146" height="200" rx="9" />
+                                    <text x="823" y="134" class="svg-title" text-anchor="middle">RV32IM ALU</text>
+                                    <text id="svg-val-alu-op" x="823" y="156" class="svg-sub" text-anchor="middle">IDLE</text>
+                                    <line x1="768" y1="172" x2="878" y2="172" class="svg-divider" />
+                                    <text x="823" y="196" class="svg-sub" text-anchor="middle">FLAGS</text>
+                                    <text id="svg-val-flags" x="823" y="218" class="svg-val" text-anchor="middle">P:0  N:0  Z:1</text>
+                                    <line x1="768" y1="234" x2="878" y2="234" class="svg-divider" />
+                                    <text x="823" y="258" class="svg-sub" text-anchor="middle">SEQUENCE</text>
+                                    <text id="svg-val-sc" x="823" y="280" class="svg-val" text-anchor="middle">SC: T0</text>
+                                </g>
+                            </svg>
+                        </div>
+
+                        <!-- 32-Bit IR Field Breakdown (Fixed Semantic Field Colors) -->
+                        <div class="bitfield-band">
+                            <div class="bf-item field-f7">
+                                <span class="bf-name">funct7 <em>[31:25]</em></span>
+                                <code id="bf-funct7">0000000</code>
+                                <span id="bf-funct7-hex" class="bf-sub">0x00</span>
+                            </div>
+                            <div class="bf-item field-rs2">
+                                <span class="bf-name">rs2 <em>[24:20]</em></span>
+                                <code id="bf-rs2">00000</code>
+                                <span id="bf-rs2-dec" class="bf-sub">x0 (zero)</span>
+                            </div>
+                            <div class="bf-item field-rs1">
+                                <span class="bf-name">rs1 <em>[19:15]</em></span>
+                                <code id="bf-rs1">00000</code>
+                                <span id="bf-rs1-dec" class="bf-sub">x0 (zero)</span>
+                            </div>
+                            <div class="bf-item field-f3">
+                                <span class="bf-name">funct3 <em>[14:12]</em></span>
+                                <code id="bf-funct3">000</code>
+                                <span id="bf-funct3-hex" class="bf-sub">0x0</span>
+                            </div>
+                            <div class="bf-item field-rd">
+                                <span class="bf-name">rd <em>[11:7]</em></span>
+                                <code id="bf-rd">00000</code>
+                                <span id="bf-rd-dec" class="bf-sub">x0 (zero)</span>
+                            </div>
+                            <div class="bf-item field-op">
+                                <span class="bf-name">opcode <em>[6:0]</em></span>
+                                <code id="bf-opcode">0000000</code>
+                                <span id="bf-opcode-hex" class="bf-sub">0x00</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Live Delta Strip: Changed Registers & Memory Cells -->
+                    <div class="delta-grid">
+                        <div class="pane delta-pane">
+                            <div class="pane-head compact-head">
+                                <div class="pane-title">
+                                    <h2>Changed Registers</h2>
+                                    <span id="delta-reg-count" class="meta-chip">0</span>
+                                </div>
+                                <span class="muted-hint">old → new</span>
+                            </div>
+                            <div id="delta-regs" class="delta-list">
+                                <div class="empty-hint">No register writes yet.</div>
+                            </div>
+                        </div>
+
+                        <div class="pane delta-pane">
+                            <div class="pane-head compact-head">
+                                <div class="pane-title">
+                                    <h2>Changed Memory</h2>
+                                    <span id="delta-mem-count" class="meta-chip">0</span>
+                                </div>
+                                <span class="muted-hint">old → new</span>
+                            </div>
+                            <div id="delta-mem" class="delta-list">
+                                <div class="empty-hint">No memory writes yet.</div>
+                            </div>
                         </div>
                     </div>
                 </div>
-            </div>
 
-            <div class="panel memory-panel">
-                <div class="panel-header">
-                    <h2>Memory (64KB Little-Endian)</h2>
-                    <div class="mem-controls">
-                        <button class="btn btn-sm" data-jump="0x0000">Code (0x0000)</button>
-                        <button class="btn btn-sm" data-jump="0x0100">Data (0x0100)</button>
-                        <input id="mem-addr-input" type="text" value="0x0000" aria-label="Memory start address" />
-                        <button id="btn-mem-jump" class="btn btn-sm btn-accent">Go</button>
+                <!-- Right Context Rail: Surrounding Code + Internal Regs & Flags -->
+                <aside class="execute-rail">
+                    <div class="pane context-pane">
+                        <div class="pane-head compact-head">
+                            <div class="pane-title">
+                                <h2>Instruction Window</h2>
+                            </div>
+                            <span id="context-pc-chip" class="meta-chip">PC 0x00000000</span>
+                        </div>
+                        <div class="scroll-area">
+                            <table class="mono-table compact-table">
+                                <thead>
+                                    <tr>
+                                        <th>Addr</th>
+                                        <th>Word</th>
+                                        <th>Instruction</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="context-body"></tbody>
+                            </table>
+                        </div>
                     </div>
-                </div>
-                <div class="table-wrap memory-wrap">
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th>Address</th>
-                                <th>Word (Hex)</th>
-                                <th>Bytes (LE)</th>
-                                <th>Signed Dec</th>
-                            </tr>
-                        </thead>
-                        <tbody id="memory-body"></tbody>
-                    </table>
-                </div>
+
+                    <div class="pane internal-pane">
+                        <div class="pane-head compact-head">
+                            <div class="pane-title">
+                                <h2>Internal Registers &amp; Flags</h2>
+                            </div>
+                            <div class="flags-inline" aria-label="ALU flags">
+                                <span id="flag-p" class="flag-chip">P:0</span>
+                                <span id="flag-n" class="flag-chip">N:0</span>
+                                <span id="flag-z" class="flag-chip on">Z:1</span>
+                            </div>
+                        </div>
+                        <div class="internal-list">
+                            <div class="int-row" id="row-pc">
+                                <span class="int-name">PC</span>
+                                <code class="int-val" id="dp-pc">0x00000000</code>
+                                <code class="int-prev" id="prev-pc"></code>
+                            </div>
+                            <div class="int-row" id="row-ir">
+                                <span class="int-name">IR</span>
+                                <code class="int-val" id="dp-ir">0x00000000</code>
+                                <code class="int-prev" id="prev-ir"></code>
+                            </div>
+                            <div class="int-row" id="row-mar">
+                                <span class="int-name">MAR</span>
+                                <code class="int-val" id="dp-mar">0x00000000</code>
+                                <code class="int-prev" id="prev-mar"></code>
+                            </div>
+                            <div class="int-row" id="row-gar">
+                                <span class="int-name">GAR</span>
+                                <code class="int-val" id="dp-gar">x0 (zero)</code>
+                                <code class="int-prev" id="prev-gar"></code>
+                            </div>
+                            <div class="int-row" id="row-rs1">
+                                <span class="int-name">RS1</span>
+                                <code class="int-val" id="dp-rs1">0x00000000</code>
+                                <code class="int-prev" id="prev-rs1"></code>
+                            </div>
+                            <div class="int-row" id="row-rs2">
+                                <span class="int-name">RS2</span>
+                                <code class="int-val" id="dp-rs2">0x00000000</code>
+                                <code class="int-prev" id="prev-rs2"></code>
+                            </div>
+                            <div class="int-row" id="row-imm">
+                                <span class="int-name">IMM</span>
+                                <code class="int-val" id="dp-imm">0x00000000 (0)</code>
+                                <code class="int-prev" id="prev-imm"></code>
+                            </div>
+                        </div>
+                    </div>
+                </aside>
             </div>
         </section>
 
-        <!-- Right Column: 32 General Purpose Registers -->
-        <section class="panel reg-panel">
-            <div class="panel-header">
-                <h2>Register File (x0–x31)</h2>
-                <label class="toggle-label">
-                    <input type="checkbox" id="toggle-nonzero" />
-                    Non-zero only
-                </label>
-            </div>
-            <div class="table-wrap reg-wrap">
-                <table class="data-table">
-                    <thead>
-                        <tr>
-                            <th>Reg</th>
-                            <th>ABI</th>
-                            <th>Hex</th>
-                            <th>Dec</th>
-                        </tr>
-                    </thead>
-                    <tbody id="registers-body"></tbody>
-                </table>
+        <!-- ============================================================ -->
+        <!-- VIEW 3: INSPECT (Full 64KB Memory, Register File, RTL Trace) -->
+        <!-- ============================================================ -->
+        <section id="view-inspect" class="view" aria-label="Inspect View">
+            <div class="inspect-grid">
+                <!-- Column 1: 64KB Memory Explorer -->
+                <div class="pane">
+                    <div class="pane-head">
+                        <div class="pane-title">
+                            <h2>Memory (64KB LE)</h2>
+                        </div>
+                        <div class="pane-actions">
+                            <button class="btn btn-xs" data-jump="0x0000">Code</button>
+                            <button class="btn btn-xs" data-jump="0x0100">Data</button>
+                            <input id="mem-addr-input" type="text" value="0x0000" aria-label="Memory start address" />
+                            <button id="btn-mem-jump" class="btn btn-xs btn-primary">Go</button>
+                            <label class="check-label">
+                                <input type="checkbox" id="toggle-mem-nonzero" />
+                                Non-zero
+                            </label>
+                        </div>
+                    </div>
+                    <div class="scroll-area">
+                        <table class="mono-table">
+                            <thead>
+                                <tr>
+                                    <th>Address</th>
+                                    <th>Word (Hex)</th>
+                                    <th>Bytes (LE)</th>
+                                    <th>Signed</th>
+                                    <th>Prev</th>
+                                </tr>
+                            </thead>
+                            <tbody id="memory-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Column 2: Full 32-Register File -->
+                <div class="pane">
+                    <div class="pane-head">
+                        <div class="pane-title">
+                            <h2>Register File (x0–x31)</h2>
+                        </div>
+                        <div class="pane-actions">
+                            <select id="reg-format" aria-label="Register value display mode">
+                                <option value="signed">Signed</option>
+                                <option value="unsigned">Unsigned</option>
+                                <option value="binary">Binary</option>
+                            </select>
+                            <label class="check-label">
+                                <input type="checkbox" id="toggle-nonzero" />
+                                Non-zero
+                            </label>
+                        </div>
+                    </div>
+                    <div class="scroll-area">
+                        <table class="mono-table">
+                            <thead>
+                                <tr>
+                                    <th>Reg</th>
+                                    <th>ABI</th>
+                                    <th>Hex</th>
+                                    <th id="reg-val-header">Signed</th>
+                                    <th>Prev</th>
+                                </tr>
+                            </thead>
+                            <tbody id="registers-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Column 3: RTL Cycle Trace -->
+                <div class="pane">
+                    <div class="pane-head">
+                        <div class="pane-title">
+                            <h2>RTL Trace</h2>
+                            <span id="trace-count" class="meta-chip">0</span>
+                        </div>
+                        <div class="pane-actions">
+                            <button id="btn-clear-trace" class="btn btn-xs">Clear</button>
+                        </div>
+                    </div>
+                    <div class="scroll-area">
+                        <table class="mono-table">
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th>Inst</th>
+                                    <th>PC</th>
+                                    <th>Micro-Operation</th>
+                                </tr>
+                            </thead>
+                            <tbody id="trace-body"></tbody>
+                        </table>
+                    </div>
+                </div>
             </div>
         </section>
     </main>
+
+    <!-- Keyboard Shortcuts Modal -->
+    <div id="shortcuts-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
+        <div class="modal-card">
+            <div class="pane-head">
+                <h2 id="shortcuts-title">Keyboard Shortcuts</h2>
+                <button id="btn-close-shortcuts" class="btn btn-xs">Esc</button>
+            </div>
+            <div class="shortcuts-body">
+                <p class="shortcuts-note">Single-key shortcuts are automatically disabled while typing inside the editor or input fields.</p>
+                <div class="shortcut-row"><kbd>Ctrl</kbd> + <kbd>Enter</kbd><span>Assemble &amp; Load (works everywhere)</span></div>
+                <div class="shortcut-row"><kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd><span>Switch between Code, Execute, and Inspect views</span></div>
+                <div class="shortcut-row"><kbd>C</kbd><span>Step one RTL clock cycle (T0–T7)</span></div>
+                <div class="shortcut-row"><kbd>S</kbd><span>Step one full instruction</span></div>
+                <div class="shortcut-row"><kbd>Space</kbd><span>Play / Pause continuous cycle playback</span></div>
+                <div class="shortcut-row"><kbd>R</kbd><span>Run until EBREAK or HALT</span></div>
+                <div class="shortcut-row"><kbd>X</kbd><span>Reset program to Cycle 0</span></div>
+                <div class="shortcut-row"><kbd>T</kbd><span>Toggle Dark / Light theme</span></div>
+            </div>
+        </div>
+    </div>
 
     <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>

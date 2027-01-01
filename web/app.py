@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import atexit
+import os
 from flask import Flask, jsonify, render_template, request
 
 from bridge import SimulatorBridge
@@ -28,13 +29,13 @@ def api_assemble():
     payload = request.get_json(silent=True) or {}
     source = payload.get("source", "")
     if not isinstance(source, str) or not source.strip():
-        return jsonify({"ok": False, "error": "Assembly source code cannot be empty."}), 400
+        return jsonify({"ok": False, "error": "Assembly source code cannot be empty.", "error_lines": []}), 400
     try:
         result = bridge.assemble_and_load(source)
         status = 200 if result.get("ok") else 400
         return jsonify(result), status
     except Exception as exc:
-        return jsonify({"ok": False, "error": str(exc)}), 500
+        return jsonify({"ok": False, "error": str(exc), "error_lines": []}), 500
 
 
 @app.route("/api/step-cycle", methods=["POST"])
@@ -67,7 +68,7 @@ def api_run():
 @app.route("/api/reset", methods=["POST"])
 def api_reset():
     try:
-        return jsonify(bridge.command("RESET"))
+        return jsonify(bridge.reset())
     except Exception as exc:
         return jsonify({"ok": False, "error": str(exc)}), 500
 
@@ -82,7 +83,7 @@ def api_memory_window():
         start_addr = int(raw_start, 0)
         if start_addr < 0 or start_addr >= 65536:
             return jsonify({"ok": False, "error": "Start address must be within 0x0000–0xFFFC."}), 400
-        return jsonify(bridge.command(f"MEM_WINDOW {start_addr} {words}"))
+        return jsonify(bridge.set_memory_window(start_addr, words))
     except ValueError:
         return jsonify({"ok": False, "error": f"Invalid address format: '{raw_start}'"}), 400
     except Exception as exc:
@@ -90,5 +91,8 @@ def api_memory_window():
 
 
 if __name__ == "__main__":
-    print("RISC-V Multi-Cycle Simulator UI running at http://127.0.0.1:5000")
-    app.run(host="127.0.0.1", port=5000, debug=True, use_reloader=False)
+    host = os.environ.get("HOST", "127.0.0.1")
+    port = int(os.environ.get("PORT", "5000"))
+    debug = os.environ.get("FLASK_DEBUG", "1") == "1"
+    print(f"RISC-V Multi-Cycle Workbench running at http://{host}:{port}")
+    app.run(host=host, port=port, debug=debug, use_reloader=False)
