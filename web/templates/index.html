@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RISC-V Multi-Cycle Simulator (RV32IM)</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+    <header class="topbar">
+        <div class="brand">
+            <span class="badge">RV32IM</span>
+            <h1>RISC-V Multi-Cycle Simulator</h1>
+            <span class="subtitle">Common-Bus Datapath · C++17 Core</span>
+        </div>
+        <div class="controls">
+            <button id="btn-assemble" class="btn btn-primary" title="Assemble source and load into 64KB memory">Assemble &amp; Load</button>
+            <div class="divider"></div>
+            <button id="btn-cycle" class="btn btn-accent" title="Execute 1 RTL clock cycle (T0–T7)">Cycle Step</button>
+            <button id="btn-inst" class="btn" title="Execute 1 full instruction">Step Inst</button>
+            <button id="btn-run" class="btn btn-success" title="Run until EBREAK or HALT">Run</button>
+            <button id="btn-reset" class="btn btn-danger" title="Clear registers and memory">Reset</button>
+        </div>
+    </header>
+
+    <main class="grid-layout">
+        <!-- Left Column: Assembly Editor & Listing -->
+        <section class="panel editor-panel">
+            <div class="panel-header">
+                <h2>Assembly Editor</h2>
+                <div class="sample-picker">
+                    <label for="sample-select">Example:</label>
+                    <select id="sample-select">
+                        <option value="fibonacci">Fibonacci + Load/Store + MUL</option>
+                        <option value="array_sum">Array Sum (.org 0x100 Data)</option>
+                        <option value="m_ext">M-Extension (MUL / MULH / DIV / REM)</option>
+                        <option value="branches">Branches, Shifts &amp; JAL</option>
+                    </select>
+                </div>
+            </div>
+            <textarea id="asm-editor" spellcheck="false"></textarea>
+            <div id="status-banner" class="status-banner hidden"></div>
+
+            <div class="panel-header sub-header">
+                <h2>Machine Code Listing (.mc)</h2>
+                <span id="listing-count" class="muted">0 words</span>
+            </div>
+            <div class="table-wrap listing-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Address</th>
+                            <th>Machine Code</th>
+                            <th>Source</th>
+                        </tr>
+                    </thead>
+                    <tbody id="listing-body"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Center Column: RTL Cycle Tracker, Datapath State, Memory -->
+        <section class="center-stack">
+            <div class="panel rtl-panel">
+                <div class="panel-header">
+                    <h2>Multi-Cycle RTL State</h2>
+                    <div class="metrics">
+                        <span class="pill">Cycles: <strong id="metric-cycles">0</strong></span>
+                        <span class="pill">Insts: <strong id="metric-insts">0</strong></span>
+                        <span id="metric-status" class="pill pill-ready">READY</span>
+                    </div>
+                </div>
+
+                <!-- T0 - T7 Sequence Counter Strip -->
+                <div class="sc-strip" id="sc-strip">
+                    <div class="sc-node active" data-sc="0">T0<span>MAR←PC</span></div>
+                    <div class="sc-node" data-sc="1">T1<span>Fetch IR</span></div>
+                    <div class="sc-node" data-sc="2">T2<span>Opcode</span></div>
+                    <div class="sc-node" data-sc="3">T3<span>Decode 1</span></div>
+                    <div class="sc-node" data-sc="4">T4<span>Decode 2</span></div>
+                    <div class="sc-node" data-sc="5">T5<span>Exec / RS2</span></div>
+                    <div class="sc-node" data-sc="6">T6<span>ALU / Mem</span></div>
+                    <div class="sc-node" data-sc="7">T7<span>Write / PC</span></div>
+                </div>
+
+                <div class="rtl-banner">
+                    <span class="rtl-tag" id="current-inst">N/A</span>
+                    <code id="last-rtl">Assemble a program to begin simulation.</code>
+                </div>
+
+                <!-- Internal Datapath Registers & Flags -->
+                <div class="datapath-grid">
+                    <div class="dp-card"><span>PC</span><code id="dp-pc">0x00000000</code></div>
+                    <div class="dp-card"><span>IR</span><code id="dp-ir">0x00000000</code></div>
+                    <div class="dp-card"><span>MAR</span><code id="dp-mar">0x00000000</code></div>
+                    <div class="dp-card"><span>GAR</span><code id="dp-gar">x0 (0)</code></div>
+                    <div class="dp-card"><span>RS1</span><code id="dp-rs1">0x00000000</code></div>
+                    <div class="dp-card"><span>RS2</span><code id="dp-rs2">0x00000000</code></div>
+                    <div class="dp-card"><span>IMM</span><code id="dp-imm">0x00000000</code></div>
+                    <div class="dp-card flags-card">
+                        <span>ALU Flags</span>
+                        <div class="flags-row">
+                            <span id="flag-p" class="flag-badge">P:0</span>
+                            <span id="flag-n" class="flag-badge">N:0</span>
+                            <span id="flag-z" class="flag-badge on">Z:1</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel memory-panel">
+                <div class="panel-header">
+                    <h2>Memory (64KB Little-Endian)</h2>
+                    <div class="mem-controls">
+                        <button class="btn btn-sm" data-jump="0x0000">Code (0x0000)</button>
+                        <button class="btn btn-sm" data-jump="0x0100">Data (0x0100)</button>
+                        <input id="mem-addr-input" type="text" value="0x0000" aria-label="Memory start address" />
+                        <button id="btn-mem-jump" class="btn btn-sm btn-accent">Go</button>
+                    </div>
+                </div>
+                <div class="table-wrap memory-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Address</th>
+                                <th>Word (Hex)</th>
+                                <th>Bytes (LE)</th>
+                                <th>Signed Dec</th>
+                            </tr>
+                        </thead>
+                        <tbody id="memory-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- Right Column: 32 General Purpose Registers -->
+        <section class="panel reg-panel">
+            <div class="panel-header">
+                <h2>Register File (x0–x31)</h2>
+                <label class="toggle-label">
+                    <input type="checkbox" id="toggle-nonzero" />
+                    Non-zero only
+                </label>
+            </div>
+            <div class="table-wrap reg-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Reg</th>
+                            <th>ABI</th>
+                            <th>Hex</th>
+                            <th>Dec</th>
+                        </tr>
+                    </thead>
+                    <tbody id="registers-body"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
